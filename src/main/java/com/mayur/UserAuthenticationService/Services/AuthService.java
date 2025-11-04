@@ -6,12 +6,15 @@ import com.mayur.UserAuthenticationService.exceptions.UserNotFound;
 import com.mayur.UserAuthenticationService.models.Status;
 import com.mayur.UserAuthenticationService.models.User;
 import com.mayur.UserAuthenticationService.repos.UserRepository;
+import io.jsonwebtoken.Jwts;
+import io.jsonwebtoken.security.MacAlgorithm;
+import org.antlr.v4.runtime.misc.Pair;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.security.crypto.bcrypt.BCryptPasswordEncoder;
 import org.springframework.stereotype.Service;
 
-import java.util.Date;
-import java.util.Optional;
+import javax.crypto.SecretKey;
+import java.util.*;
 
 @Service
 public class AuthService implements IAuthService {
@@ -42,15 +45,27 @@ public class AuthService implements IAuthService {
     }
 
     @Override
-    public User login(String username, String password) {
+    public Pair<User,String> login(String username, String password) {
         Optional<User> userOptional = userRepository.findByUsername(username);
-        if (!userOptional.isPresent()) {
+        if (userOptional.isEmpty()) {
             throw new UserNotFound("User not found");
         }
         User user = userOptional.get();
         passwordEncoder.matches(password, user.getPassword());
         if (passwordEncoder.matches(password, user.getPassword())) {
-            return user;
+//            byte[] content = (user.getUsername() + ":" + user.getPassword()).getBytes(StandardCharsets.UTF_8);
+
+            Map<String, Object> claims = new HashMap<>();
+            claims.put("user_id", user.getId());
+            claims.put("issued_by", "AuthService");
+            long currentTimeMillis = System.currentTimeMillis();
+            claims.put("iat", currentTimeMillis / 1000);
+            claims.put("exp", (currentTimeMillis + 3600000) / 1000); // 1 hour expiry
+
+            MacAlgorithm algorithm = Jwts.SIG.HS256;
+            SecretKey secretKey = algorithm.key().build();
+            String token = Jwts.builder().claims(claims).signWith(secretKey).compact();
+            return new Pair<>(user, token);
         } else {
             throw new PasswordMismatch("Invalid credentials");
         }

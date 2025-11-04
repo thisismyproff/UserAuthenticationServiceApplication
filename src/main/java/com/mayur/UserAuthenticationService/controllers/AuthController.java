@@ -8,9 +8,12 @@ import com.mayur.UserAuthenticationService.exceptions.PasswordMismatch;
 import com.mayur.UserAuthenticationService.exceptions.UserExistException;
 import com.mayur.UserAuthenticationService.exceptions.UserNotFound;
 import com.mayur.UserAuthenticationService.models.User;
+import org.antlr.v4.runtime.misc.Pair;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
+import org.springframework.util.LinkedMultiValueMap;
+import org.springframework.util.MultiValueMap;
 import org.springframework.web.bind.annotation.*;
 
 @RestController
@@ -39,8 +42,11 @@ public class AuthController {
     @PostMapping("/login")
     public ResponseEntity<UserDTO> login(@RequestBody LoginRequestDTO loginRequestDTO) {
         try{
-            User user = authService.login(loginRequestDTO.getUsername(), loginRequestDTO.getPassword());
-            return ResponseEntity.ok(getUserDTO(user));
+            Pair<User,String> userStringPair = authService.login(loginRequestDTO.getUsername(), loginRequestDTO.getPassword());
+            String token = userStringPair.b;
+            MultiValueMap<String, String> headers = new LinkedMultiValueMap<>();
+            headers.add("Set-Cookie",token);
+            return new ResponseEntity<>(getUserDTO(userStringPair.a),headers,HttpStatus.OK);
         }catch (UserNotFound | PasswordMismatch e){
             return ResponseEntity.status(HttpStatus.UNAUTHORIZED).build();
         }
