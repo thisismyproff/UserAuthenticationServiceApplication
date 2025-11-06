@@ -3,9 +3,14 @@ package com.mayur.UserAuthenticationService.Services;
 import com.mayur.UserAuthenticationService.exceptions.PasswordMismatch;
 import com.mayur.UserAuthenticationService.exceptions.UserExistException;
 import com.mayur.UserAuthenticationService.exceptions.UserNotFound;
+import com.mayur.UserAuthenticationService.models.Role;
+import com.mayur.UserAuthenticationService.models.Sessions;
 import com.mayur.UserAuthenticationService.models.Status;
 import com.mayur.UserAuthenticationService.models.User;
+import com.mayur.UserAuthenticationService.repos.SessionsRepo;
 import com.mayur.UserAuthenticationService.repos.UserRepository;
+import io.jsonwebtoken.Claims;
+import io.jsonwebtoken.JwtParser;
 import io.jsonwebtoken.Jwts;
 import io.jsonwebtoken.security.MacAlgorithm;
 import org.antlr.v4.runtime.misc.Pair;
@@ -24,6 +29,12 @@ public class AuthService implements IAuthService {
 
     @Autowired
     private UserRepository userRepository;
+
+    @Autowired
+    private SessionsRepo sessionsRepo;
+
+    @Autowired
+    private SecretKey secretKey;
 
     @Override
     public User signUp(String username, String password, String email, String phone, String name) {
@@ -59,16 +70,52 @@ public class AuthService implements IAuthService {
             claims.put("user_id", user.getId());
             claims.put("issued_by", "AuthService");
             long currentTimeMillis = System.currentTimeMillis();
-            claims.put("iat", currentTimeMillis / 1000);
-            claims.put("exp", (currentTimeMillis + 3600000) / 1000); // 1 hour expiry
+            claims.put("iat", currentTimeMillis );
+            claims.put("exp", (currentTimeMillis + 3600000) );
+            claims.put("roles", user.getRoles());
 
-            MacAlgorithm algorithm = Jwts.SIG.HS256;
-            SecretKey secretKey = algorithm.key().build();
             String token = Jwts.builder().claims(claims).signWith(secretKey).compact();
+
+            Sessions sessions = new Sessions();
+            sessions.setUser(user);
+            sessions.setToken(token);
+            sessions.setStatus(Status.ACTIVE);
+            sessionsRepo.save(sessions);
+
             return new Pair<>(user, token);
         } else {
             throw new PasswordMismatch("Invalid credentials");
         }
 
     }
+
+    public Boolean validateToken(String token,Long userId) {
+        Optional<Sessions> sessionsOptional =
+                sessionsRepo.findByTokenAndUser_Id(token,userId);
+
+        if (sessionsOptional.isEmpty()) {
+            return false;
+        }
+
+        if(sessionsOptional.get().getStatus().equals(Status.INACTIVE)) {
+            return  false;
+        }
+
+        JwtParser jwtParser = Jwts.parser().verifyWith(secretKey).build();
+        Claims claims = jwtParser.parseSignedClaims(token).getPayload();
+        long expiry = (long) claims.get("exp");
+        long current = System.currentTimeMillis();
+        List< Role> roles = (List<Role>) claims.get("roles");
+
+        if(expiry<current){
+            Sessions sessions = sessionsOptional.get();
+            sessions.setStatus(Status.INACTIVE);
+            sessionsRepo.save(sessions);
+            return false;
+        }
+
+        return true;
+
+    }
+
 }

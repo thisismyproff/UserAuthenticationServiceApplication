@@ -7,4 +7,6 @@ public interface IAuthService {
     User signUp(String username, String password, String email, String phone, String name);
 
     Pair<User,String> login(String username, String password);
+
+    Boolean validateToken(String token , Long userId);
 }
